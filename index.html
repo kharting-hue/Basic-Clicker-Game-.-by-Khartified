@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Infinity: 2000</title>
+    <style>
+        :root { --neon: #00ffcc; --gold: #ffcc00; --bg: #050505; }
+        body {
+            margin: 0; background: var(--bg); color: white;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica;
+            overflow: hidden; display: flex; flex-direction: column; height: 100vh;
+            -webkit-tap-highlight-color: transparent;
+        }
+        #hud {
+            padding: 15px; text-align: center; background: #111;
+            border-bottom: 2px solid var(--neon);
+        }
+        #money { font-size: 2.2rem; color: var(--neon); font-weight: 800; font-variant-numeric: tabular-nums; }
+        .stats-bar { display: flex; justify-content: space-around; font-size: 0.8rem; color: #888; margin-top: 5px; }
+        
+        #click-zone {
+            flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: radial-gradient(circle at center, #111 0%, #050505 100%);
+        }
+        #main-btn {
+            width: 160px; height: 160px; border-radius: 50%;
+            background: none; border: 4px solid var(--neon);
+            color: var(--neon); font-size: 1.2rem; font-weight: bold;
+            cursor: pointer; position: relative; z-index: 10;
+            box-shadow: 0 0 20px rgba(0,255,204,0.2);
+        }
+        #main-btn:active { transform: scale(0.92); background: rgba(0,255,204,0.1); }
+
+        #shop-tabs { display: flex; background: #111; }
+        .tab {
+            flex: 1; padding: 12px; border: none; color: #555; background: none;
+            cursor: pointer; font-weight: bold; font-size: 0.8rem;
+            border-bottom: 3px solid transparent; transition: 0.3s;
+        }
+        .tab.active { color: var(--neon); border-bottom-color: var(--neon); background: #1a1a1a; }
+
+        #shop-list { height: 45vh; overflow-y: auto; padding: 10px; background: #000; -webkit-overflow-scrolling: touch; }
+        .item {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 12px; margin-bottom: 6px; background: #0f0f0f; 
+            border: 1px solid #222; border-radius: 8px;
+        }
+        .item.owned { border-color: #004433; background: #051a14; opacity: 0.8; }
+        .item-name { font-size: 0.95rem; color: var(--gold); font-weight: 600; }
+        .item-val { font-size: 0.75rem; color: #888; margin-top: 2px; }
+        .buy-btn {
+            padding: 8px 16px; background: var(--neon); border: none; border-radius: 6px;
+            font-weight: bold; color: black; font-size: 0.85rem;
+        }
+        .buy-btn:disabled { background: #222; color: #555; }
+        .buy-btn.maxed { background: none; color: var(--neon); border: 1px solid var(--neon); }
+
+        .float {
+            position: absolute; pointer-events: none; color: white;
+            font-weight: bold; animation: fly 0.6s ease-out forwards; z-index: 100;
+        }
+        @keyframes fly { 0% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(-80px); } }
+    </style>
+</head>
+<body>
+
+<div id="hud">
+    <div id="money">$0</div>
+    <div class="stats-bar">
+        <span>$/Click: <span id="stat-click">1</span></span>
+        <span>$/Sec: <span id="stat-cps">0</span></span>
+    </div>
+</div>
+
+<div id="click-zone">
+    <button id="main-btn">TAP ENERGY</button>
+</div>
+
+<div id="shop-tabs">
+    <button class="tab active" id="tab-click" onclick="switchTab('click')">CLICK SHOP</button>
+    <button class="tab" id="tab-auto" onclick="switchTab('auto')">AUTO SHOP</button>
+</div>
+
+<div id="shop-list"></div>
+
+<script>
+    let balance = 0;
+    let clickPower = 1;
+    let totalCPS = 0;
+    let currentTab = 'click';
+
+    const clickItems = [];
+    const autoItems = [];
+
+    // Names for procedural generation
+    const prefixes = ["Quantum", "Nano", "Plasma", "Void", "Cyber", "Aether", "Hyper", "Solar", "Deep", "Primal"];
+    const clickSuf = ["Overclocker", "Amplifier", "Trigger", "Focus", "Link"];
+    const autoSuf = ["Collector", "Drone", "Engine", "Synthesizer", "Turbine"];
+
+    function init() {
+        for (let i = 1; i <= 1000; i++) {
+            // Click Shop (Items 1-1000)
+            clickItems.push({
+                id: i,
+                name: prefixes[i % 10] + " " + clickSuf[i % 5] + " " + i,
+                cost: Math.floor(10 * Math.pow(1.12, i) + (i * 5)),
+                power: Math.floor(1 * Math.pow(1.11, i) + i),
+                owned: false
+            });
+
+            // Auto Shop (Items 1-1000)
+            autoItems.push({
+                id: i,
+                name: prefixes[i % 10] + " " + autoSuf[i % 5] + " " + i,
+                cost: Math.floor(100 * Math.pow(1.13, i) + (i * 20)),
+                cps: Math.floor(2 * Math.pow(1.12, i) + Math.floor(i/2)),
+                owned: false
+            });
+        }
+    }
+
+    function render() {
+        document.getElementById('money').innerText = "$" + Math.floor(balance).toLocaleString();
+        document.getElementById('stat-click').innerText = clickPower.toLocaleString();
+        document.getElementById('stat-cps').innerText = totalCPS.toLocaleString();
+
+        const list = document.getElementById('shop-list');
+        const items = currentTab === 'click' ? clickItems : autoItems;
+        
+        // Find the "frontier" - only show items near what we can afford to save performance
+        // We show: already owned items + next 20 unowned items
+        let displayed = 0;
+        let html = '';
+
+        for (let item of items) {
+            if (item.owned || (item.cost < balance * 10) || (displayed < 15)) {
+                if (!item.owned) displayed++;
+                
+                const effect = currentTab === 'click' ? `+${item.power.toLocaleString()} Per Click` : `+${item.cps.toLocaleString()} Per Sec`;
+                const btnState = item.owned ? 'class="buy-btn maxed" disabled' : (balance >= item.cost ? 'class="buy-btn"' : 'class="buy-btn" disabled');
+                const btnText = item.owned ? 'OWNED' : '$' + item.cost.toLocaleString();
+
+                html += `
+                    <div class="item ${item.owned ? 'owned' : ''}">
+                        <div class="item-info">
+                            <div class="item-name">${item.name}</div>
+                            <div class="item-val">${effect}</div>
+                        </div>
+                        <button ${btnState} onclick="buy(${item.id})">${btnText}</button>
+                    </div>
+                `;
+            }
+        }
+        list.innerHTML = html;
+    }
+
+    function buy(id) {
+        const arr = currentTab === 'click' ? clickItems : autoItems;
+        const item = arr.find(x => x.id === id);
+
+        if (balance >= item.cost && !item.owned) {
+            balance -= item.cost;
+            item.owned = true;
+            if (currentTab === 'click') clickPower += item.power;
+            else totalCPS += item.cps;
+            render();
+        }
+    }
+
+    function switchTab(t) {
+        currentTab = t;
+        document.getElementById('tab-click').classList.toggle('active', t === 'click');
+        document.getElementById('tab-auto').classList.toggle('active', t === 'auto');
+        render();
+    }
+
+    // Input Handling
+    const mainBtn = document.getElementById('main-btn');
+    const doClick = (e) => {
+        balance += clickPower;
+        const x = e.clientX || (e.touches ? e.touches[0].clientX : 0);
+        const y = e.clientY || (e.touches ? e.touches[0].clientY : 0);
+        
+        const f = document.createElement('div');
+        f.className = 'float';
+        f.style.left = x + 'px'; f.style.top = y + 'px';
+        f.innerText = "+" + clickPower.toLocaleString();
+        document.body.appendChild(f);
+        setTimeout(() => f.remove(), 600);
+        render();
+    };
+
+    mainBtn.addEventListener('mousedown', doClick);
+    mainBtn.addEventListener('touchstart', (e) => { e.preventDefault(); doClick(e); });
+
+    // 1-Second Heartbeat for CPS
+    setInterval(() => {
+        if (totalCPS > 0) {
+            balance += totalCPS;
+            render();
+        }
+    }, 1000);
+
+    init();
+    render();
+</script>
+</body>
+</html>
